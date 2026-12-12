@@ -114,7 +114,7 @@ enum SettingsFeatureTests {
                          "QR scan search opens its own tool or the screen text installation page")
             let captureSearchItems = SettingsDirectory.searchItems(strings, language: language,
                                                                    state: state())
-            for query in ["OCR", "recognize text", "copy text"] {
+            for query in ["OCR", "recognize text", "copy text", strings.ocrShowCopyConfirmationToggle] {
                 let opensCopyText = SettingsSearchSupport.groupedMatchingItems(
                     query: query, items: captureSearchItems, isAvailable: { _ in true })
                     .flatMap(\.suggestions)

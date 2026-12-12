@@ -130,6 +130,7 @@ enum ScreenTextCompletionTests {
         DispatchQueue.background = Queue()
         AppFeature.available = true
         UserDefaults.values = [DefaultsKey.screenOCRDetectQRCodes: true,
+                               DefaultsKey.screenOCRShowCopyConfirmation: true,
                                DefaultsKey.screenOCRRemoveLineBreaks: true]
         NSPasteboard.general.value = "original"
         NSPasteboard.general.changeCount = 0
@@ -253,12 +254,34 @@ enum ScreenTextCompletionTests {
         }
 
         reset()
+        UserDefaults.values[DefaultsKey.screenOCRShowCopyConfirmation] = false
         State.outcomes[1] = .empty
         let empty = ScreenTextService()
         empty.copyText(from: 1)
         finish()
         suite.expect(NSPasteboard.general.value == "original" && QuickToolHUD.messages == ["empty"],
                      "no text leaves the clipboard intact and reports the empty result")
+
+        reset()
+        UserDefaults.values[DefaultsKey.screenOCRShowCopyConfirmation] = false
+        let silent = ScreenTextService()
+        silent.receiveDedicatedTextCapture(.init(image: 3))
+        finish()
+        suite.expect(NSPasteboard.general.value == "capture 3" && QuickToolHUD.messages.isEmpty,
+                     "disabling confirmation still copies screen text without showing a card")
+        UserDefaults.values[DefaultsKey.screenOCRShowCopyConfirmation] = true
+        silent.receiveDedicatedTextCapture(.init(image: 4))
+        finish()
+        suite.expect(QuickToolHUD.details == ["capture 4"],
+                     "turning confirmation back on takes effect on the next copy")
+
+        reset()
+        UserDefaults.values[DefaultsKey.screenOCRShowCopyConfirmation] = false
+        BarcodeDetector.readings[5] = .init(payload: "plain QR", url: nil)
+        silent.receiveQRCapture(.init(image: 5))
+        finish()
+        suite.expect(NSPasteboard.general.value == "plain QR" && QuickToolHUD.details == ["plain QR"],
+                     "QR codes without a link still show a card when text confirmations are off")
 
         let paragraph = "selected paragraph"
         let code = BarcodeDetector.Reading(payload: "https://qr.example/payload",
@@ -352,6 +375,7 @@ enum ScreenTextCompletionTests {
         mixedImage()
         UserDefaults.values[DefaultsKey.screenOCRDetectQRCodes] = true
         let combined = ScreenTextService()
+        UserDefaults.values[DefaultsKey.screenOCRShowCopyConfirmation] = false
         combined.receiveUnifiedCapture(.init(image: 9))
         finish()
         suite.expect(State.requests.count == 1 && State.requests[0].qr
@@ -380,23 +404,25 @@ enum ScreenTextCompletionTests {
                      && QuickToolHUD.details == [paragraph],
                      "combined capture still returns the paragraph when Read QR codes is off")
 
-        for acceptsWrite in [false, true] {
+        for (acceptsWrite, showsConfirmation) in [(false, true), (true, true), (true, false)] {
             reset()
+            UserDefaults.values[DefaultsKey.screenOCRShowCopyConfirmation] = showsConfirmation
             NSPasteboard.general.acceptsWrite = acceptsWrite
             let editor = Editor()
             editor.model.selectedText = paragraph
             editor.copySelectedText()
-            suite.expect(QuickToolHUD.details == (acceptsWrite ? [paragraph] : [])
+            suite.expect(QuickToolHUD.details == (acceptsWrite && showsConfirmation ? [paragraph] : [])
                          && (NSPasteboard.general.value == paragraph) == acceptsWrite,
                          "the editor confirms selected text only after copying it")
 
             reset()
+            UserDefaults.values[DefaultsKey.screenOCRShowCopyConfirmation] = showsConfirmation
             NSPasteboard.general.acceptsWrite = acceptsWrite
             let preview = ClipboardPreview()
             let entryID = UUID()
             preview.recognizingEntryID = entryID
             preview.finishCopyText(.text(paragraph), entryID: entryID, pasteboardChangeCount: 0)
-            suite.expect(QuickToolHUD.details == (acceptsWrite ? [paragraph] : [])
+            suite.expect(QuickToolHUD.details == (acceptsWrite && showsConfirmation ? [paragraph] : [])
                          && (NSPasteboard.general.value == paragraph) == acceptsWrite
                          && preview.recognizingEntryID == nil,
                          "clipboard history confirms recognized text only after copying it")
